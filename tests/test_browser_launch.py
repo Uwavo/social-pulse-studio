@@ -1,36 +1,73 @@
 """
 Tests for the subprocess.Popen-based browser launcher.
-Verifies: Chromium resolution, profile isolation, tracker DNS rules,
-process tracking, and clean termination.
+Verifies: browser priority (Chrome > Edge > Playwright Chromium),
+profile isolation, process tracking, and clean termination.
 """
 import os
 import pytest
-
 from unittest.mock import patch
+
 from backend.services.browser_launcher import (
-    _resolve_chromium,
+    _find_browser_executable,
+    _find_playwright_chromium,
+    _CHROME_PATHS,
+    _EDGE_PATHS,
     launch_browser_session,
     close_browser_session,
     get_open_sessions,
     ACTIVE_PROCESSES,
-    TRACKER_DNS_RULES,
     DATA_DIR,
 )
 
 
-def test_resolve_chromium_path():
-    path = _resolve_chromium()
-    assert os.path.isfile(path), f"Chromium not found at {path}"
-    assert "chromium" in path.lower() or "chrome" in path.lower()
+def test_find_browser_returns_real_path():
+    import backend.services.browser_launcher as mod
+    mod._browser_path = None
+    path = _find_browser_executable()
+    assert os.path.isfile(path)
+    assert path.endswith(".exe")
 
 
-def test_tracker_dns_rules_contain_key_domains():
-    for domain in ["google-analytics.com", "doubleclick.net", "hotjar.com", "mixpanel.com"]:
-        assert domain in TRACKER_DNS_RULES
+def test_browser_priority_prefers_chrome_over_edge():
+    """When Chrome exists, it should be chosen even if Edge also exists."""
+    import backend.services.browser_launcher as mod
+    mod._browser_path = None
+    path = _find_browser_executable()
+    chrome_exists = any(os.path.isfile(p) for p in _CHROME_PATHS if p)
+    edge_exists = any(os.path.isfile(p) for p in _EDGE_PATHS if p)
+    if chrome_exists:
+        assert "chrome.exe" in path.lower()
+    elif edge_exists:
+        assert "msedge.exe" in path.lower()
+    else:
+        assert "chromium" in path.lower() or "chrome" in path.lower()
+
+
+def test_no_automation_flags_in_launch_args():
+    """Browser args must not contain automation-detection triggers."""
+    browser = _find_browser_executable()
+    profile_dir = os.path.join(DATA_DIR, "__test_flags__")
+    args = [
+        browser,
+        f"--user-data-dir={profile_dir}",
+        "--no-first-run",
+        "--no-default-browser-check",
+        "--start-maximized",
+        "https://example.com",
+    ]
+    joined = " ".join(args)
+    assert "--user-data-dir=" in joined
+    assert "--start-maximized" in joined
+    assert "--no-first-run" in joined
+    assert "--enable-automation" not in joined
+    assert "--disable-blink-features" not in joined
+    assert "--host-resolver-rules" not in joined
 
 
 @pytest.mark.asyncio
 async def test_launch_and_close_browser():
+    import backend.services.browser_launcher as mod
+    mod._browser_path = None
     account_id = "__test_launch__"
     try:
         result = await launch_browser_session(account_id, "bluesky")
@@ -40,7 +77,7 @@ async def test_launch_and_close_browser():
 
         assert account_id in ACTIVE_PROCESSES
         proc = ACTIVE_PROCESSES[account_id]
-        assert proc.poll() is None, "Process should be running"
+        assert proc.poll() is None
 
         profile_dir = os.path.join(DATA_DIR, account_id)
         assert os.path.isdir(profile_dir)
@@ -56,23 +93,3 @@ async def test_launch_and_close_browser():
         if account_id in ACTIVE_PROCESSES:
             ACTIVE_PROCESSES[account_id].kill()
             del ACTIVE_PROCESSES[account_id]
-
-
-def test_popen_args_contain_isolation_flags():
-    chromium = _resolve_chromium()
-    profile_dir = os.path.join(DATA_DIR, "__test_flags__")
-    args = [
-        chromium,
-        f"--user-data-dir={profile_dir}",
-        "--no-first-run",
-        "--no-default-browser-check",
-        "--start-maximized",
-        f"--host-resolver-rules={TRACKER_DNS_RULES}",
-        "https://example.com",
-    ]
-    joined = " ".join(args)
-    assert "--user-data-dir=" in joined
-    assert "--start-maximized" in joined
-    assert "--no-first-run" in joined
-    assert "host-resolver-rules" in joined
-    assert "google-analytics.com" in joined

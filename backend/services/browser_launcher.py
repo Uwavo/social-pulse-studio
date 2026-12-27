@@ -17,45 +17,23 @@ PLATFORM_URLS = {
     "bluesky": "https://bsky.app",
 }
 
-TRACKER_DNS_RULES = ",".join([
-    "MAP *google-analytics.com 127.0.0.1",
-    "MAP *doubleclick.net 127.0.0.1",
-    "MAP *googletagmanager.com 127.0.0.1",
-    "MAP *hotjar.com 127.0.0.1",
-    "MAP *clarity.ms 127.0.0.1",
-    "MAP *mixpanel.com 127.0.0.1",
-    "MAP *amplitude.com 127.0.0.1",
-    "MAP *segment.io 127.0.0.1",
-])
-
 ACTIVE_PROCESSES: dict[str, subprocess.Popen] = {}
 
-_chromium_path: str | None = None
+_browser_path: str | None = None
+
+_CHROME_PATHS = [
+    os.path.join(os.environ.get("PROGRAMFILES", r"C:\Program Files"), "Google", "Chrome", "Application", "chrome.exe"),
+    os.path.join(os.environ.get("PROGRAMFILES(X86)", r"C:\Program Files (x86)"), "Google", "Chrome", "Application", "chrome.exe"),
+    os.path.join(os.environ.get("LOCALAPPDATA", ""), "Google", "Chrome", "Application", "chrome.exe"),
+]
+
+_EDGE_PATHS = [
+    os.path.join(os.environ.get("PROGRAMFILES(X86)", r"C:\Program Files (x86)"), "Microsoft", "Edge", "Application", "msedge.exe"),
+    os.path.join(os.environ.get("PROGRAMFILES", r"C:\Program Files"), "Microsoft", "Edge", "Application", "msedge.exe"),
+]
 
 
-def _resolve_chromium() -> str:
-    """Find Playwright's installed Chromium binary without starting the Playwright server."""
-    global _chromium_path
-    if _chromium_path and os.path.isfile(_chromium_path):
-        return _chromium_path
-
-    try:
-        from playwright._impl._driver import compute_driver_executable
-        driver_exe, _ = compute_driver_executable()
-        browsers_dir = os.path.join(os.path.dirname(driver_exe), "..", "driver", "package", ".local-browsers")
-        if not os.path.isdir(browsers_dir):
-            browsers_dir = os.path.join(os.path.expanduser("~"), "AppData", "Local", "ms-playwright")
-        if os.path.isdir(browsers_dir):
-            for entry in sorted(os.listdir(browsers_dir), reverse=True):
-                if entry.startswith("chromium"):
-                    for chrome_dir in ("chrome-win64", "chrome-win"):
-                        candidate = os.path.join(browsers_dir, entry, chrome_dir, "chrome.exe")
-                        if os.path.isfile(candidate):
-                            _chromium_path = candidate
-                            return _chromium_path
-    except Exception:
-        pass
-
+def _find_playwright_chromium() -> str | None:
     ms_pw = os.path.join(os.path.expanduser("~"), "AppData", "Local", "ms-playwright")
     if os.path.isdir(ms_pw):
         for entry in sorted(os.listdir(ms_pw), reverse=True):
@@ -63,10 +41,31 @@ def _resolve_chromium() -> str:
                 for chrome_dir in ("chrome-win64", "chrome-win"):
                     candidate = os.path.join(ms_pw, entry, chrome_dir, "chrome.exe")
                     if os.path.isfile(candidate):
-                        _chromium_path = candidate
-                        return _chromium_path
+                        return candidate
+    return None
 
-    raise RuntimeError("Could not find Playwright Chromium executable. Run: python -m playwright install chromium")
+
+def _find_browser_executable() -> str:
+    global _browser_path
+    if _browser_path and os.path.isfile(_browser_path):
+        return _browser_path
+
+    for p in _CHROME_PATHS:
+        if p and os.path.isfile(p):
+            _browser_path = p
+            return _browser_path
+
+    for p in _EDGE_PATHS:
+        if p and os.path.isfile(p):
+            _browser_path = p
+            return _browser_path
+
+    pw = _find_playwright_chromium()
+    if pw:
+        _browser_path = pw
+        return _browser_path
+
+    raise RuntimeError("No browser found. Install Google Chrome, Microsoft Edge, or run: python -m playwright install chromium")
 
 
 async def launch_browser_session(account_id: str, platform: str) -> dict:
@@ -80,19 +79,18 @@ async def launch_browser_session(account_id: str, platform: str) -> dict:
     profile_dir = os.path.join(DATA_DIR, account_id)
     os.makedirs(profile_dir, exist_ok=True)
 
-    chromium = _resolve_chromium()
+    browser = _find_browser_executable()
 
     args = [
-        chromium,
+        browser,
         f"--user-data-dir={profile_dir}",
         "--no-first-run",
         "--no-default-browser-check",
         "--start-maximized",
-        f"--host-resolver-rules={TRACKER_DNS_RULES}",
         url,
     ]
 
-    logger.info(f"Launching Chromium for {account_id} ({platform}): {url}")
+    logger.info(f"Launching {os.path.basename(browser)} for {account_id} ({platform}): {url}")
     proc = subprocess.Popen(args, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     ACTIVE_PROCESSES[account_id] = proc
     return {"status": "launched", "url": url, "pid": proc.pid}
