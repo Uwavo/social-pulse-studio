@@ -1,6 +1,8 @@
 import os
+import sys
 import asyncio
 import logging
+import traceback
 
 logger = logging.getLogger("socialpulse.browser")
 
@@ -35,6 +37,17 @@ TRACKER_DOMAINS = [
 _sessions: dict[str, dict] = {}
 
 
+def _ensure_proactor_policy():
+    if sys.platform == "win32":
+        try:
+            policy = asyncio.get_event_loop_policy()
+            if not isinstance(policy, asyncio.WindowsProactorEventLoopPolicy):
+                asyncio.set_event_loop_policy(asyncio.WindowsProactorEventLoopPolicy())
+                logger.info("Switched to WindowsProactorEventLoopPolicy for Playwright")
+        except Exception:
+            pass
+
+
 async def launch_browser_session(account_id: str, platform: str) -> dict:
     if account_id in _sessions:
         try:
@@ -53,42 +66,52 @@ async def launch_browser_session(account_id: str, platform: str) -> dict:
     try:
         from playwright.async_api import async_playwright
     except ImportError:
-        return {"status": "error", "error": "Playwright not installed. Run: pip install playwright && python -m playwright install chromium"}
+        msg = "Playwright not installed. Run: pip install playwright && python -m playwright install chromium"
+        logger.error(msg)
+        return {"status": "error", "error": msg}
 
-    pw = await async_playwright().start()
-    context = await pw.chromium.launch_persistent_context(
-        profile_dir,
-        headless=False,
-        viewport={"width": 1280, "height": 900},
-        args=[
-            "--disable-blink-features=AutomationControlled",
-            "--disable-features=IsolateOrigins,site-per-process",
-        ],
-        ignore_default_args=["--enable-automation"],
-        extra_http_headers={
-            "Referrer-Policy": "no-referrer",
-        },
-        java_script_enabled=True,
-        bypass_csp=False,
-        locale="en-GB",
-        timezone_id="Europe/London",
-    )
+    _ensure_proactor_policy()
 
-    async def _block_trackers(route):
-        await route.abort()
+    try:
+        pw = await async_playwright().start()
+        context = await pw.chromium.launch_persistent_context(
+            profile_dir,
+            headless=False,
+            viewport={"width": 1280, "height": 900},
+            args=[
+                "--disable-blink-features=AutomationControlled",
+                "--disable-features=IsolateOrigins,site-per-process",
+            ],
+            ignore_default_args=["--enable-automation"],
+            extra_http_headers={
+                "Referrer-Policy": "no-referrer",
+            },
+            java_script_enabled=True,
+            bypass_csp=False,
+            locale="en-GB",
+            timezone_id="Europe/London",
+        )
 
-    for pattern in TRACKER_DOMAINS:
-        try:
-            await context.route(pattern, _block_trackers)
-        except Exception:
-            pass
+        async def _block_trackers(route):
+            await route.abort()
 
-    page = context.pages[0] if context.pages else await context.new_page()
-    await page.goto(url, wait_until="domcontentloaded")
+        for pattern in TRACKER_DOMAINS:
+            try:
+                await context.route(pattern, _block_trackers)
+            except Exception:
+                pass
 
-    _sessions[account_id] = {"pw": pw, "context": context}
-    logger.info(f"Launched isolated browser for {account_id} -> {platform}")
-    return {"status": "launched", "url": url}
+        page = context.pages[0] if context.pages else await context.new_page()
+        await page.goto(url, wait_until="domcontentloaded")
+
+        _sessions[account_id] = {"pw": pw, "context": context}
+        logger.info(f"Launched isolated browser for {account_id} -> {platform}")
+        return {"status": "launched", "url": url}
+
+    except Exception as e:
+        tb = traceback.format_exc()
+        logger.error(f"Failed to launch browser for {account_id}: {tb}")
+        return {"status": "error", "error": str(e)}
 
 
 async def close_browser_session(account_id: str) -> None:

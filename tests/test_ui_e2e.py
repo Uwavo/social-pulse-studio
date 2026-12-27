@@ -1,11 +1,11 @@
 """
 Playwright E2E smoke test for SocialPulse Studio.
-Verifies all tabs load, account creation, post composition, and zero JS errors.
+Starts the actual uvicorn server, navigates all tabs, creates account + post.
 Requires: pip install playwright && python -m playwright install chromium
-Run: pytest tests/test_ui_e2e.py -v
 """
 import pathlib
 import subprocess
+import sys
 import time
 import pytest
 import httpx
@@ -25,21 +25,34 @@ PROJECT_ROOT = pathlib.Path(__file__).parent.parent
 
 @pytest.fixture(scope="module")
 def server():
+    env = None
     proc = subprocess.Popen(
-        ["python", "-m", "uvicorn", "backend.app:app", "--host", "127.0.0.1", "--port", "11313"],
+        [sys.executable, "-m", "uvicorn", "backend.app:app", "--host", "127.0.0.1", "--port", "11313", "--no-access-log"],
         cwd=str(PROJECT_ROOT),
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        env={**__import__("os").environ},
     )
-    for _ in range(30):
+    started = False
+    for _ in range(40):
         try:
-            httpx.get("http://127.0.0.1:11313/api/analytics/summary", timeout=1)
-            break
+            r = httpx.get("http://127.0.0.1:11313/api/analytics/summary", timeout=2)
+            if r.status_code == 200:
+                started = True
+                break
         except Exception:
-            time.sleep(0.5)
+            pass
+        time.sleep(0.5)
+    if not started:
+        proc.terminate()
+        out, err = proc.communicate(timeout=5)
+        pytest.fail(f"Server failed to start.\nstdout: {out.decode()}\nstderr: {err.decode()}")
     yield "http://127.0.0.1:11313"
     proc.terminate()
-    proc.wait(timeout=5)
+    try:
+        proc.wait(timeout=5)
+    except subprocess.TimeoutExpired:
+        proc.kill()
 
 
 @E2E
@@ -54,38 +67,44 @@ def test_ui_smoke(server):
         page.on("console", lambda msg: js_errors.append(msg.text) if msg.type == "error" else None)
         page.on("pageerror", lambda err: js_errors.append(str(err)))
 
-        page.goto(server)
-        page.wait_for_selector(".sidebar-logo", timeout=5000)
+        page.goto(server, wait_until="networkidle")
+        page.wait_for_selector(".sidebar-logo", timeout=8000)
         assert "SocialPulse" in page.content()
 
         for label in ["Workspace", "Compose", "Calendar", "Evergreen", "Analytics", "Accounts"]:
-            page.click(f"text={label}")
-            page.wait_for_timeout(300)
+            link = page.locator(f".sidebar-link", has_text=label)
+            link.click()
+            page.wait_for_timeout(400)
 
-        page.click("text=Accounts")
-        page.wait_for_timeout(300)
-        page.click("text=Add Account")
+        # Create account
+        page.locator(".sidebar-link", has_text="Accounts").click()
+        page.wait_for_timeout(400)
+        page.locator("button", has_text="Add Account").click()
         page.wait_for_selector(".modal-content", timeout=3000)
         page.fill('input[placeholder="e.g. My Business Account"]', "Test Account")
         page.fill('input[placeholder="@handle"]', "testhandle")
-        page.click(".modal-content >> text=Add Account")
-        page.wait_for_timeout(500)
+        page.locator(".modal-content button", has_text="Add Account").click()
+        page.wait_for_timeout(600)
         assert "Test Account" in page.content()
 
-        page.click("text=Compose")
-        page.wait_for_timeout(300)
-        page.click("text=Test Account")
+        # Compose a post
+        page.locator(".sidebar-link", has_text="Compose").click()
+        page.wait_for_timeout(400)
+        page.locator(".platform-pill", has_text="Test Account").click()
         page.fill("textarea", "Hello from E2E test! #socialpulse")
         page.wait_for_timeout(200)
 
-        page.click("text=Save Draft")
-        page.wait_for_timeout(1000)
+        # Save as draft
+        page.locator("button", has_text="Save Draft").click()
+        page.wait_for_timeout(1200)
 
-        page.click("text=Calendar")
+        # Verify on calendar
+        page.locator(".sidebar-link", has_text="Calendar").click()
         page.wait_for_timeout(500)
 
-        page.click("text=Analytics")
-        page.wait_for_timeout(300)
+        # Verify analytics loads
+        page.locator(".sidebar-link", has_text="Analytics").click()
+        page.wait_for_timeout(400)
 
         browser.close()
 

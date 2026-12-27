@@ -122,7 +122,12 @@ async def launch_browser(account_id: str, db: AsyncSession = Depends(get_db)):
     acct = result.scalar_one_or_none()
     if not acct:
         raise HTTPException(404, "Account not found")
-    info = await launch_browser_session(account_id, acct.platform)
+    try:
+        info = await launch_browser_session(account_id, acct.platform)
+    except Exception as e:
+        raise HTTPException(500, detail=f"Browser launch failed: {e}")
+    if info.get("status") == "error":
+        raise HTTPException(500, detail=info.get("error", "Unknown browser launch error"))
     return info
 
 
