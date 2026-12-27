@@ -1,0 +1,46 @@
+const BASE = ''
+
+const headers = { 'X-Requested-With': 'XMLHttpRequest', 'Content-Type': 'application/json' }
+
+async function request(method, path, body) {
+  const opts = { method, headers: { ...headers } }
+  if (body) opts.body = JSON.stringify(body)
+  const res = await fetch(`${BASE}${path}`, opts)
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({ detail: res.statusText }))
+    throw new Error(err.detail || res.statusText)
+  }
+  return res.json()
+}
+
+export const api = {
+  getAccounts: () => request('GET', '/api/accounts'),
+  createAccount: (data) => request('POST', '/api/accounts', data),
+  updateAccount: (id, data) => request('PUT', `/api/accounts/${id}`, data),
+  deleteAccount: (id) => request('DELETE', `/api/accounts/${id}`),
+  launchBrowser: (id) => request('POST', `/api/accounts/${id}/launch`),
+
+  getPosts: (params) => {
+    const q = new URLSearchParams()
+    if (params?.status) q.set('status', params.status)
+    if (params?.start) q.set('start', params.start)
+    if (params?.end) q.set('end', params.end)
+    return request('GET', `/api/posts?${q}`)
+  },
+  createPost: (data) => request('POST', '/api/posts', data),
+  updatePost: (id, data) => request('PUT', `/api/posts/${id}`, data),
+  deletePost: (id) => request('DELETE', `/api/posts/${id}`),
+  publishPost: (id) => request('POST', `/api/posts/${id}/publish`),
+  uploadMedia: async (file) => {
+    const fd = new FormData()
+    fd.append('file', file)
+    const res = await fetch('/api/posts/upload', { method: 'POST', headers: { 'X-Requested-With': 'XMLHttpRequest' }, body: fd })
+    if (!res.ok) throw new Error('Upload failed')
+    return res.json()
+  },
+
+  getHashtags: (text) => request('GET', `/api/helpers/hashtags?text=${encodeURIComponent(text)}`),
+  aiEnhance: (text, platform) => request('POST', '/api/helpers/ai-enhance', { text, platform }),
+
+  getAnalytics: () => request('GET', '/api/analytics/summary'),
+}
