@@ -1,17 +1,23 @@
 import { Routes, Route, NavLink } from 'react-router-dom'
-import { LayoutDashboard, PenSquare, Calendar, Users, BarChart3 } from 'lucide-react'
+import { LayoutDashboard, PenSquare, Calendar, Users, BarChart3, Monitor, Recycle } from 'lucide-react'
 import Dashboard from './pages/Dashboard'
 import Compose from './pages/Compose'
 import CalendarPage from './pages/CalendarPage'
 import Accounts from './pages/Accounts'
 import Analytics from './pages/Analytics'
+import Workspace from './pages/Workspace'
+import Evergreen from './pages/Evergreen'
 
-const NAV = [
+const NAV_MAIN = [
   { to: '/', icon: LayoutDashboard, label: 'Dashboard' },
+  { to: '/workspace', icon: Monitor, label: 'Workspace' },
   { to: '/compose', icon: PenSquare, label: 'Compose' },
   { to: '/calendar', icon: Calendar, label: 'Calendar' },
-  { to: '/accounts', icon: Users, label: 'Accounts' },
+]
+const NAV_MANAGE = [
+  { to: '/evergreen', icon: Recycle, label: 'Evergreen' },
   { to: '/analytics', icon: BarChart3, label: 'Analytics' },
+  { to: '/accounts', icon: Users, label: 'Accounts' },
 ]
 
 export default function App() {
@@ -19,26 +25,35 @@ export default function App() {
     <div className="layout">
       <aside className="sidebar">
         <div className="sidebar-logo">
-          <svg width="28" height="28" viewBox="0 0 28 28" fill="none">
-            <circle cx="14" cy="14" r="13" stroke="#2D1A29" strokeWidth="2"/>
-            <path d="M7 14 Q10 8, 14 14 Q18 20, 21 14" stroke="#E7FF56" strokeWidth="2.5" fill="none" strokeLinecap="round"/>
+          <svg width="26" height="26" viewBox="0 0 26 26" fill="none">
+            <circle cx="13" cy="13" r="12" stroke="#6C5CE7" strokeWidth="2"/>
+            <path d="M6 13 Q9 7, 13 13 Q17 19, 20 13" stroke="#6C5CE7" strokeWidth="2.5" fill="none" strokeLinecap="round"/>
           </svg>
           SocialPulse
         </div>
-        {NAV.map(n => (
+        <div className="sidebar-section">Content</div>
+        {NAV_MAIN.map(n => (
           <NavLink key={n.to} to={n.to} end className={({ isActive }) => `sidebar-link ${isActive ? 'active' : ''}`}>
-            <n.icon size={18} /> {n.label}
+            <n.icon size={17} /> {n.label}
+          </NavLink>
+        ))}
+        <div className="sidebar-section">Manage</div>
+        {NAV_MANAGE.map(n => (
+          <NavLink key={n.to} to={n.to} end className={({ isActive }) => `sidebar-link ${isActive ? 'active' : ''}`}>
+            <n.icon size={17} /> {n.label}
           </NavLink>
         ))}
       </aside>
       <main className="main">
         <Routes>
           <Route path="/" element={<Dashboard />} />
+          <Route path="/workspace" element={<Workspace />} />
           <Route path="/compose" element={<Compose />} />
           <Route path="/compose/:postId" element={<Compose />} />
           <Route path="/calendar" element={<CalendarPage />} />
-          <Route path="/accounts" element={<Accounts />} />
+          <Route path="/evergreen" element={<Evergreen />} />
           <Route path="/analytics" element={<Analytics />} />
+          <Route path="/accounts" element={<Accounts />} />
         </Routes>
       </main>
     </div>

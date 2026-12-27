@@ -5,7 +5,7 @@ from pydantic import BaseModel, field_validator
 from backend.database import get_db
 from backend.models.account import Account, PLATFORMS, CONNECTION_MODES
 from backend.services.credentials import save_credentials, delete_credentials
-from backend.services.browser_launcher import launch_browser_session, close_browser_session
+from backend.services.browser_launcher import launch_browser_session, close_browser_session, get_open_sessions
 
 router = APIRouter(prefix="/api/accounts", tags=["accounts"])
 
@@ -58,11 +58,13 @@ class AccountUpdate(BaseModel):
 async def list_accounts(db: AsyncSession = Depends(get_db)):
     result = await db.execute(select(Account).order_by(Account.platform))
     accounts = result.scalars().all()
+    open_sessions = get_open_sessions()
     return [
         {
             "id": a.id, "platform": a.platform, "display_name": a.display_name,
             "username": a.username, "connection_mode": a.connection_mode,
             "avatar_url": a.avatar_url, "active": a.active,
+            "browser_open": a.id in open_sessions,
         }
         for a in accounts
     ]
@@ -107,6 +109,7 @@ async def delete_account(account_id: str, db: AsyncSession = Depends(get_db)):
     acct = result.scalar_one_or_none()
     if not acct:
         raise HTTPException(404, "Account not found")
+    await close_browser_session(account_id)
     delete_credentials(account_id)
     await db.delete(acct)
     await db.commit()
