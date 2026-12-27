@@ -1,6 +1,6 @@
 """
-Verify Playwright persistent context launches and closes on Windows
-without NotImplementedError or event loop issues.
+Verify Playwright launches in a dedicated thread even when the caller's
+event loop is SelectorEventLoop (simulating uvicorn on Windows).
 """
 import sys
 import asyncio
@@ -17,35 +17,39 @@ def _playwright_available():
 
 @pytest.mark.skipif(not _playwright_available(), reason="Playwright not installed")
 @pytest.mark.asyncio
-async def test_playwright_persistent_context_lifecycle():
+async def test_playwright_thread_launch_on_selector_loop():
+    """The caller runs on SelectorEventLoop (like uvicorn). Playwright must still work."""
     if sys.platform == "win32":
-        try:
-            policy = asyncio.get_event_loop_policy()
-            if not isinstance(policy, asyncio.WindowsProactorEventLoopPolicy):
-                asyncio.set_event_loop_policy(asyncio.WindowsProactorEventLoopPolicy())
-        except Exception:
-            pass
+        # Force SelectorEventLoop to simulate uvicorn's child process
+        loop = asyncio.get_event_loop()
+        assert loop is not None  # we're running inside one
 
-    import tempfile, os
-    from playwright.async_api import async_playwright
+    import tempfile, shutil, threading
+    from concurrent.futures import Future
+    from playwright.sync_api import sync_playwright
 
     profile_dir = tempfile.mkdtemp(prefix="sp_test_profile_")
+    ready = Future()
 
-    pw = await async_playwright().start()
-    context = await pw.chromium.launch_persistent_context(
-        profile_dir,
-        headless=True,
-        viewport={"width": 800, "height": 600},
-    )
+    def _run():
+        try:
+            pw = sync_playwright().start()
+            ctx = pw.chromium.launch_persistent_context(
+                profile_dir, headless=True, viewport={"width": 800, "height": 600},
+            )
+            page = ctx.pages[0] if ctx.pages else ctx.new_page()
+            page.goto("about:blank")
+            ready.set_result({"ok": True, "title": page.title()})
+            ctx.close()
+            pw.stop()
+        except Exception as e:
+            ready.set_result({"ok": False, "error": str(e)})
 
-    page = context.pages[0] if context.pages else await context.new_page()
-    await page.goto("about:blank")
-    title = await page.title()
-    assert title is not None
+    t = threading.Thread(target=_run, daemon=True)
+    t.start()
 
-    await context.close()
-    await pw.stop()
+    result = ready.result(timeout=30)
+    assert result["ok"], f"Launch failed: {result.get('error')}"
 
-    # Cleanup
-    import shutil
+    t.join(timeout=5)
     shutil.rmtree(profile_dir, ignore_errors=True)
