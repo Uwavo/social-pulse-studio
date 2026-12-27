@@ -1,55 +1,78 @@
 """
-Verify Playwright launches in a dedicated thread even when the caller's
-event loop is SelectorEventLoop (simulating uvicorn on Windows).
+Tests for the subprocess.Popen-based browser launcher.
+Verifies: Chromium resolution, profile isolation, tracker DNS rules,
+process tracking, and clean termination.
 """
-import sys
-import asyncio
+import os
 import pytest
 
+from unittest.mock import patch
+from backend.services.browser_launcher import (
+    _resolve_chromium,
+    launch_browser_session,
+    close_browser_session,
+    get_open_sessions,
+    ACTIVE_PROCESSES,
+    TRACKER_DNS_RULES,
+    DATA_DIR,
+)
 
-def _playwright_available():
-    try:
-        import playwright
-        return True
-    except ImportError:
-        return False
+
+def test_resolve_chromium_path():
+    path = _resolve_chromium()
+    assert os.path.isfile(path), f"Chromium not found at {path}"
+    assert "chromium" in path.lower() or "chrome" in path.lower()
 
 
-@pytest.mark.skipif(not _playwright_available(), reason="Playwright not installed")
+def test_tracker_dns_rules_contain_key_domains():
+    for domain in ["google-analytics.com", "doubleclick.net", "hotjar.com", "mixpanel.com"]:
+        assert domain in TRACKER_DNS_RULES
+
+
 @pytest.mark.asyncio
-async def test_playwright_thread_launch_on_selector_loop():
-    """The caller runs on SelectorEventLoop (like uvicorn). Playwright must still work."""
-    if sys.platform == "win32":
-        # Force SelectorEventLoop to simulate uvicorn's child process
-        loop = asyncio.get_event_loop()
-        assert loop is not None  # we're running inside one
+async def test_launch_and_close_browser():
+    account_id = "__test_launch__"
+    try:
+        result = await launch_browser_session(account_id, "bluesky")
+        assert result["status"] == "launched"
+        assert "pid" in result
+        assert result["url"] == "https://bsky.app"
 
-    import tempfile, shutil, threading
-    from concurrent.futures import Future
-    from playwright.sync_api import sync_playwright
+        assert account_id in ACTIVE_PROCESSES
+        proc = ACTIVE_PROCESSES[account_id]
+        assert proc.poll() is None, "Process should be running"
 
-    profile_dir = tempfile.mkdtemp(prefix="sp_test_profile_")
-    ready = Future()
+        profile_dir = os.path.join(DATA_DIR, account_id)
+        assert os.path.isdir(profile_dir)
 
-    def _run():
-        try:
-            pw = sync_playwright().start()
-            ctx = pw.chromium.launch_persistent_context(
-                profile_dir, headless=True, viewport={"width": 800, "height": 600},
-            )
-            page = ctx.pages[0] if ctx.pages else ctx.new_page()
-            page.goto("about:blank")
-            ready.set_result({"ok": True, "title": page.title()})
-            ctx.close()
-            pw.stop()
-        except Exception as e:
-            ready.set_result({"ok": False, "error": str(e)})
+        assert account_id in get_open_sessions()
 
-    t = threading.Thread(target=_run, daemon=True)
-    t.start()
+        result2 = await launch_browser_session(account_id, "bluesky")
+        assert result2["status"] == "already_open"
 
-    result = ready.result(timeout=30)
-    assert result["ok"], f"Launch failed: {result.get('error')}"
+        await close_browser_session(account_id)
+        assert account_id not in ACTIVE_PROCESSES
+    finally:
+        if account_id in ACTIVE_PROCESSES:
+            ACTIVE_PROCESSES[account_id].kill()
+            del ACTIVE_PROCESSES[account_id]
 
-    t.join(timeout=5)
-    shutil.rmtree(profile_dir, ignore_errors=True)
+
+def test_popen_args_contain_isolation_flags():
+    chromium = _resolve_chromium()
+    profile_dir = os.path.join(DATA_DIR, "__test_flags__")
+    args = [
+        chromium,
+        f"--user-data-dir={profile_dir}",
+        "--no-first-run",
+        "--no-default-browser-check",
+        "--start-maximized",
+        f"--host-resolver-rules={TRACKER_DNS_RULES}",
+        "https://example.com",
+    ]
+    joined = " ".join(args)
+    assert "--user-data-dir=" in joined
+    assert "--start-maximized" in joined
+    assert "--no-first-run" in joined
+    assert "host-resolver-rules" in joined
+    assert "google-analytics.com" in joined

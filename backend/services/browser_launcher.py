@@ -1,9 +1,6 @@
 import os
-import sys
+import subprocess
 import logging
-import threading
-import traceback
-from concurrent.futures import Future
 
 logger = logging.getLogger("socialpulse.browser")
 
@@ -20,160 +17,100 @@ PLATFORM_URLS = {
     "bluesky": "https://bsky.app",
 }
 
-TRACKER_DOMAINS = [
-    "*://*.doubleclick.net/*",
-    "*://*.google-analytics.com/*",
-    "*://*.googletagmanager.com/*",
-    "*://*.facebook.com/tr*",
-    "*://*.analytics.tiktok.com/*",
-    "*://*.snap.licdn.com/*",
-    "*://*.bat.bing.com/*",
-    "*://*.hotjar.com/*",
-    "*://*.clarity.ms/*",
-    "*://*.segment.io/*",
-    "*://*.mixpanel.com/*",
-    "*://*.amplitude.com/*",
-]
+TRACKER_DNS_RULES = ",".join([
+    "MAP *google-analytics.com 127.0.0.1",
+    "MAP *doubleclick.net 127.0.0.1",
+    "MAP *googletagmanager.com 127.0.0.1",
+    "MAP *hotjar.com 127.0.0.1",
+    "MAP *clarity.ms 127.0.0.1",
+    "MAP *mixpanel.com 127.0.0.1",
+    "MAP *amplitude.com 127.0.0.1",
+    "MAP *segment.io 127.0.0.1",
+])
 
-_sessions: dict[str, dict] = {}
-_lock = threading.Lock()
+ACTIVE_PROCESSES: dict[str, subprocess.Popen] = {}
+
+_chromium_path: str | None = None
 
 
-def _launch_in_thread(account_id: str, platform: str, profile_dir: str, url: str, ready: Future):
-    """Runs in a dedicated thread with sync_playwright — no dependency on the caller's event loop."""
+def _resolve_chromium() -> str:
+    """Find Playwright's installed Chromium binary without starting the Playwright server."""
+    global _chromium_path
+    if _chromium_path and os.path.isfile(_chromium_path):
+        return _chromium_path
+
     try:
-        from playwright.sync_api import sync_playwright
+        from playwright._impl._driver import compute_driver_executable
+        driver_exe, _ = compute_driver_executable()
+        browsers_dir = os.path.join(os.path.dirname(driver_exe), "..", "driver", "package", ".local-browsers")
+        if not os.path.isdir(browsers_dir):
+            browsers_dir = os.path.join(os.path.expanduser("~"), "AppData", "Local", "ms-playwright")
+        if os.path.isdir(browsers_dir):
+            for entry in sorted(os.listdir(browsers_dir), reverse=True):
+                if entry.startswith("chromium"):
+                    for chrome_dir in ("chrome-win64", "chrome-win"):
+                        candidate = os.path.join(browsers_dir, entry, chrome_dir, "chrome.exe")
+                        if os.path.isfile(candidate):
+                            _chromium_path = candidate
+                            return _chromium_path
+    except Exception:
+        pass
 
-        pw = sync_playwright().start()
-        context = pw.chromium.launch_persistent_context(
-            profile_dir,
-            headless=False,
-            viewport={"width": 1280, "height": 900},
-            args=[
-                "--disable-blink-features=AutomationControlled",
-                "--disable-features=IsolateOrigins,site-per-process",
-            ],
-            ignore_default_args=["--enable-automation"],
-            extra_http_headers={
-                "Referrer-Policy": "no-referrer",
-            },
-            java_script_enabled=True,
-            bypass_csp=False,
-            locale="en-GB",
-            timezone_id="Europe/London",
-        )
+    ms_pw = os.path.join(os.path.expanduser("~"), "AppData", "Local", "ms-playwright")
+    if os.path.isdir(ms_pw):
+        for entry in sorted(os.listdir(ms_pw), reverse=True):
+            if entry.startswith("chromium") and not entry.startswith("chromium_headless"):
+                for chrome_dir in ("chrome-win64", "chrome-win"):
+                    candidate = os.path.join(ms_pw, entry, chrome_dir, "chrome.exe")
+                    if os.path.isfile(candidate):
+                        _chromium_path = candidate
+                        return _chromium_path
 
-        def _block_trackers(route):
-            route.abort()
-
-        for pattern in TRACKER_DOMAINS:
-            try:
-                context.route(pattern, _block_trackers)
-            except Exception:
-                pass
-
-        page = context.pages[0] if context.pages else context.new_page()
-        page.goto(url, wait_until="domcontentloaded")
-
-        with _lock:
-            _sessions[account_id] = {"pw": pw, "context": context, "thread": threading.current_thread()}
-
-        logger.info(f"Launched isolated browser for {account_id} -> {platform}")
-        ready.set_result({"status": "launched", "url": url})
-
-        # Keep thread alive while the browser context has pages open.
-        # When all pages close (user closes window), this unblocks.
-        try:
-            context.wait_for_event("close", timeout=0)
-        except Exception:
-            # wait_for_event with timeout=0 isn't supported; poll instead
-            pass
-
-        # Poll until context is closed or removed from _sessions
-        import time
-        while True:
-            time.sleep(1)
-            with _lock:
-                if account_id not in _sessions:
-                    break
-            try:
-                # If no pages remain, the user closed the window
-                if not context.pages:
-                    break
-            except Exception:
-                break
-
-        # Cleanup
-        with _lock:
-            _sessions.pop(account_id, None)
-        try:
-            context.close()
-        except Exception:
-            pass
-        try:
-            pw.stop()
-        except Exception:
-            pass
-        logger.info(f"Browser session ended for {account_id}")
-
-    except Exception as e:
-        tb = traceback.format_exc()
-        logger.error(f"Failed to launch browser for {account_id}: {tb}")
-        if not ready.done():
-            ready.set_result({"status": "error", "error": str(e)})
+    raise RuntimeError("Could not find Playwright Chromium executable. Run: python -m playwright install chromium")
 
 
 async def launch_browser_session(account_id: str, platform: str) -> dict:
-    with _lock:
-        if account_id in _sessions:
-            try:
-                ctx = _sessions[account_id]["context"]
-                if ctx.pages:
-                    ctx.pages[0].bring_to_front()
-                    return {"status": "already_open", "url": PLATFORM_URLS.get(platform, "")}
-            except Exception:
-                _sessions.pop(account_id, None)
+    if account_id in ACTIVE_PROCESSES:
+        proc = ACTIVE_PROCESSES[account_id]
+        if proc.poll() is None:
+            return {"status": "already_open", "pid": proc.pid}
+        del ACTIVE_PROCESSES[account_id]
 
+    url = PLATFORM_URLS.get(platform, "https://www.google.com")
     profile_dir = os.path.join(DATA_DIR, account_id)
     os.makedirs(profile_dir, exist_ok=True)
-    url = PLATFORM_URLS.get(platform, "https://google.com")
 
-    try:
-        from playwright.sync_api import sync_playwright  # noqa: F401
-    except ImportError:
-        return {"status": "error", "error": "Playwright not installed. Run: pip install playwright && python -m playwright install chromium"}
+    chromium = _resolve_chromium()
 
-    ready: Future = Future()
-    t = threading.Thread(
-        target=_launch_in_thread,
-        args=(account_id, platform, profile_dir, url, ready),
-        daemon=True,
-        name=f"pw-{account_id[:8]}",
-    )
-    t.start()
+    args = [
+        chromium,
+        f"--user-data-dir={profile_dir}",
+        "--no-first-run",
+        "--no-default-browser-check",
+        "--start-maximized",
+        f"--host-resolver-rules={TRACKER_DNS_RULES}",
+        url,
+    ]
 
-    # Wait up to 30s for the browser to open or fail
-    try:
-        result = ready.result(timeout=30)
-    except Exception as e:
-        return {"status": "error", "error": f"Timeout waiting for browser: {e}"}
-    return result
+    logger.info(f"Launching Chromium for {account_id} ({platform}): {url}")
+    proc = subprocess.Popen(args, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    ACTIVE_PROCESSES[account_id] = proc
+    return {"status": "launched", "url": url, "pid": proc.pid}
 
 
 async def close_browser_session(account_id: str) -> None:
-    with _lock:
-        entry = _sessions.pop(account_id, None)
-    if entry:
+    proc = ACTIVE_PROCESSES.pop(account_id, None)
+    if proc and proc.poll() is None:
+        proc.terminate()
         try:
-            entry["context"].close()
-        except Exception:
-            pass
-        try:
-            entry["pw"].stop()
-        except Exception:
-            pass
+            proc.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+        logger.info(f"Closed browser for {account_id}")
 
 
 def get_open_sessions() -> list[str]:
-    with _lock:
-        return list(_sessions.keys())
+    closed = [aid for aid, proc in ACTIVE_PROCESSES.items() if proc.poll() is not None]
+    for aid in closed:
+        del ACTIVE_PROCESSES[aid]
+    return list(ACTIVE_PROCESSES.keys())
