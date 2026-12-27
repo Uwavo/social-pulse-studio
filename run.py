@@ -1,4 +1,4 @@
 import uvicorn
 
 if __name__ == "__main__":
-    uvicorn.run("backend.app:app", host="0.0.0.0", port=1313, reload=False, loop="asyncio")
+    uvicorn.run("backend.app:app", host="0.0.0.0", port=1313, reload=False, http="h11")

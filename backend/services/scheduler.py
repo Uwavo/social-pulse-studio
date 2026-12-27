@@ -73,6 +73,6 @@ async def _publish_due_posts():
 
 
 def start_scheduler():
-    scheduler.add_job(_publish_due_posts, "interval", seconds=30, id="publish_due", replace_existing=True)
+    scheduler.add_job(_publish_due_posts, "interval", seconds=30, id="publish_due", replace_existing=True, coalesce=True, max_instances=1)
     scheduler.start()
     logger.info("Scheduler started (30s interval)")

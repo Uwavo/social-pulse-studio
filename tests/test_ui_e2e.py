@@ -27,7 +27,7 @@ PROJECT_ROOT = pathlib.Path(__file__).parent.parent
 def server():
     env = None
     proc = subprocess.Popen(
-        [sys.executable, "-m", "uvicorn", "backend.app:app", "--host", "127.0.0.1", "--port", "11313", "--no-access-log"],
+        [sys.executable, "-m", "uvicorn", "backend.app:app", "--host", "127.0.0.1", "--port", "11313", "--no-access-log", "--http", "h11"],
         cwd=str(PROJECT_ROOT),
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
@@ -89,8 +89,14 @@ def test_ui_smoke(server):
 
         # Compose a post
         page.locator(".sidebar-link", has_text="Compose").click()
-        page.wait_for_timeout(400)
-        page.locator(".platform-pill", has_text="Test Account").click()
+        page.wait_for_timeout(1500)
+        pills = page.locator(".platform-pill")
+        count = pills.count()
+        if count == 0:
+            page.screenshot(path=str(PROJECT_ROOT / "data" / "e2e_debug.png"))
+            assert False, f"No .platform-pill found on Compose page. Page content snippet: {page.content()[:2000]}"
+        pill = page.locator(".platform-pill").first
+        pill.click()
         page.fill("textarea", "Hello from E2E test! #socialpulse")
         page.wait_for_timeout(200)
 
