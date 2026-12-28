@@ -100,3 +100,48 @@ async def test_content_too_long(client):
         "account_ids": [aid], "content": "x" * 70000
     }, headers=CSRF)
     assert resp.status_code == 422
+
+
+async def _make_browser_account(client):
+    resp = await client.post("/api/accounts", json={
+        "platform": "tiktok", "display_name": "BrowserAcct", "connection_mode": "browser"
+    }, headers=CSRF)
+    return resp.json()["id"]
+
+
+@pytest.mark.asyncio
+async def test_publish_browser_account_sets_ready(client):
+    aid = await _make_browser_account(client)
+    resp = await client.post("/api/posts", json={
+        "account_ids": [aid], "content": "Browser post", "status": "draft"
+    }, headers=CSRF)
+    post_id = resp.json()["id"]
+    pub = await client.post(f"/api/posts/{post_id}/publish", headers=CSRF)
+    assert pub.status_code == 200
+    assert pub.json()["status"] == "ready"
+    assert "Ready" in pub.json()["publish_error"]
+
+
+@pytest.mark.asyncio
+async def test_mark_published(client):
+    aid = await _make_browser_account(client)
+    resp = await client.post("/api/posts", json={
+        "account_ids": [aid], "content": "To mark published", "status": "draft"
+    }, headers=CSRF)
+    post_id = resp.json()["id"]
+    await client.post(f"/api/posts/{post_id}/publish", headers=CSRF)
+    mark = await client.post(f"/api/posts/{post_id}/mark-published", headers=CSRF)
+    assert mark.status_code == 200
+    assert mark.json()["status"] == "published"
+    assert mark.json()["publish_error"] == ""
+
+
+@pytest.mark.asyncio
+async def test_mark_published_requires_csrf(client):
+    aid = await _make_browser_account(client)
+    resp = await client.post("/api/posts", json={
+        "account_ids": [aid], "content": "No csrf", "status": "draft"
+    }, headers=CSRF)
+    post_id = resp.json()["id"]
+    mark = await client.post(f"/api/posts/{post_id}/mark-published")
+    assert mark.status_code == 403

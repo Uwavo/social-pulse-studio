@@ -32,6 +32,7 @@ export const api = {
   updatePost: (id, data) => request('PUT', `/api/posts/${id}`, data),
   deletePost: (id) => request('DELETE', `/api/posts/${id}`),
   publishPost: (id) => request('POST', `/api/posts/${id}/publish`),
+  markPublished: (id) => request('POST', `/api/posts/${id}/mark-published`),
   uploadMedia: async (file) => {
     const fd = new FormData()
     fd.append('file', file)

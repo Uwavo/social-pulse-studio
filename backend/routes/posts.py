@@ -174,7 +174,6 @@ async def publish_now(post_id: str, db: AsyncSession = Depends(get_db)):
             errors.append(f"Account {aid} not found")
             continue
         if acct.connection_mode == "browser":
-            errors.append(f"{acct.display_name}: browser-only")
             continue
         creds = load_credentials(aid) or {}
         adapter = get_adapter(acct.platform)
@@ -186,10 +185,40 @@ async def publish_now(post_id: str, db: AsyncSession = Depends(get_db)):
         else:
             errors.append(r.error)
 
+    from backend.models.account import Account as Acct2
+    browser_ids = []
+    for aid in account_ids:
+        ar = await db.execute(select(Acct2).where(Acct2.id == aid))
+        a = ar.scalar_one_or_none()
+        if a and a.connection_mode == "browser":
+            browser_ids.append(a.display_name)
+
     post.published_at = datetime.utcnow()
     post.published_url = ", ".join(urls)
     post.publish_error = "; ".join(errors)
-    post.status = "published" if urls else ("failed" if errors else "published")
+    if urls:
+        post.status = "published"
+    elif browser_ids and not errors:
+        post.status = "ready"
+        post.publish_error = "Ready — open account browser and paste"
+    elif browser_ids and errors:
+        post.status = "ready"
+        post.publish_error = "; ".join(errors) + "; browser accounts ready to post"
+    else:
+        post.status = "failed" if errors else "published"
+    await db.commit()
+    return _post_to_dict(post)
+
+
+@router.post("/{post_id}/mark-published", dependencies=[Depends(_require_csrf)])
+async def mark_published(post_id: str, db: AsyncSession = Depends(get_db)):
+    result = await db.execute(select(Post).where(Post.id == post_id))
+    post = result.scalar_one_or_none()
+    if not post:
+        raise HTTPException(404, "Post not found")
+    post.status = "published"
+    post.published_at = datetime.utcnow()
+    post.publish_error = ""
     await db.commit()
     return _post_to_dict(post)
 

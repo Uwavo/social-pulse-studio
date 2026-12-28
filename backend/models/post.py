@@ -4,7 +4,7 @@ from sqlalchemy import String, Text, DateTime, Boolean, Integer, JSON
 from sqlalchemy.orm import Mapped, mapped_column
 from backend.database import Base
 
-STATUS_CHOICES = ("draft", "scheduled", "published", "failed", "evergreen")
+STATUS_CHOICES = ("draft", "scheduled", "published", "failed", "evergreen", "ready")
 
 
 class Post(Base):

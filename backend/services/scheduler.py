@@ -26,6 +26,7 @@ async def _publish_due_posts():
                 all_ok = True
                 urls = []
                 errors = []
+                has_browser = False
 
                 for aid in account_ids:
                     from backend.models.account import Account
@@ -37,7 +38,7 @@ async def _publish_due_posts():
                         continue
 
                     if acct.connection_mode == "browser":
-                        errors.append(f"{acct.display_name}: browser-only, skipped auto-publish")
+                        has_browser = True
                         continue
 
                     creds = load_credentials(aid) or {}
@@ -57,9 +58,15 @@ async def _publish_due_posts():
                 post.publish_error = "; ".join(errors)
                 post.published_at = now
 
-                if all_ok and not errors:
+                if urls:
                     post.status = "published"
-                elif urls:
+                elif has_browser and not errors:
+                    post.status = "ready"
+                    post.publish_error = "Ready — open account browser and paste"
+                elif has_browser and errors:
+                    post.status = "ready"
+                    post.publish_error = "; ".join(errors) + "; browser accounts ready to post"
+                elif all_ok and not errors:
                     post.status = "published"
                 else:
                     post.status = "failed"
