@@ -1,5 +1,6 @@
 import os
 import subprocess
+import webbrowser
 import logging
 
 logger = logging.getLogger("socialpulse.browser")
@@ -68,7 +69,17 @@ def _find_browser_executable() -> str:
     raise RuntimeError("No browser found. Install Google Chrome, Microsoft Edge, or run: python -m playwright install chromium")
 
 
-async def launch_browser_session(account_id: str, platform: str) -> dict:
+def launch_fast_tab(platform: str) -> dict:
+    url = PLATFORM_URLS.get(platform, "https://www.google.com")
+    webbrowser.open_new_tab(url)
+    logger.info(f"Fast tab opened: {url}")
+    return {"status": "launched", "url": url, "mode": "fast_tab"}
+
+
+async def launch_browser_session(account_id: str, platform: str, mode: str = "isolated") -> dict:
+    if mode == "fast_tab":
+        return launch_fast_tab(platform)
+
     if account_id in ACTIVE_PROCESSES:
         proc = ACTIVE_PROCESSES[account_id]
         if proc.poll() is None:
@@ -93,7 +104,7 @@ async def launch_browser_session(account_id: str, platform: str) -> dict:
     logger.info(f"Launching {os.path.basename(browser)} for {account_id} ({platform}): {url}")
     proc = subprocess.Popen(args, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     ACTIVE_PROCESSES[account_id] = proc
-    return {"status": "launched", "url": url, "pid": proc.pid}
+    return {"status": "launched", "url": url, "pid": proc.pid, "mode": "isolated"}
 
 
 async def close_browser_session(account_id: str) -> None:

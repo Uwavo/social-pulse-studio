@@ -13,6 +13,7 @@ from backend.services.browser_launcher import (
     _CHROME_PATHS,
     _EDGE_PATHS,
     launch_browser_session,
+    launch_fast_tab,
     close_browser_session,
     get_open_sessions,
     ACTIVE_PROCESSES,
@@ -93,3 +94,20 @@ async def test_launch_and_close_browser():
         if account_id in ACTIVE_PROCESSES:
             ACTIVE_PROCESSES[account_id].kill()
             del ACTIVE_PROCESSES[account_id]
+
+
+def test_fast_tab_uses_webbrowser():
+    with patch("backend.services.browser_launcher.webbrowser") as mock_wb:
+        result = launch_fast_tab("instagram")
+        mock_wb.open_new_tab.assert_called_once_with("https://www.instagram.com")
+        assert result["status"] == "launched"
+        assert result["mode"] == "fast_tab"
+
+
+@pytest.mark.asyncio
+async def test_launch_browser_session_fast_tab_mode():
+    with patch("backend.services.browser_launcher.webbrowser") as mock_wb:
+        result = await launch_browser_session("__test_fast__", "tiktok", mode="fast_tab")
+        mock_wb.open_new_tab.assert_called_once_with("https://www.tiktok.com")
+        assert result["mode"] == "fast_tab"
+        assert "__test_fast__" not in ACTIVE_PROCESSES

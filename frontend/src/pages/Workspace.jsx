@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react'
 import { Link } from 'react-router-dom'
-import { ExternalLink, X, Copy, Shield, Plus, CheckCircle } from 'lucide-react'
+import { ExternalLink, X, Copy, Shield, Plus, CheckCircle, Zap, Lock } from 'lucide-react'
 import { api } from '../api'
 
 const ICONS = { x: '𝕏', instagram: '📷', tiktok: '♪', linkedin: '💼', facebook: 'f', youtube: '▶', threads: '@', bluesky: '🦋' }
@@ -22,7 +22,8 @@ export default function Workspace() {
       if (res.status === 'error') {
         showToast(res.error || 'Failed to launch')
       } else {
-        showToast(`Opened ${acct.display_name} in isolated browser`)
+        const mode = res.mode === 'fast_tab' ? 'fast tab' : 'isolated browser'
+        showToast(`Opened ${acct.display_name} in ${mode}`)
       }
       load()
     } catch (e) { showToast(e.message) }
@@ -33,6 +34,15 @@ export default function Workspace() {
     try {
       await api.closeBrowser(acct.id)
       showToast(`Closed ${acct.display_name}`)
+      load()
+    } catch (e) { showToast(e.message) }
+  }
+
+  const handleToggleMode = async (acct) => {
+    const newMode = acct.launch_mode === 'isolated' ? 'fast_tab' : 'isolated'
+    try {
+      await api.updateAccount(acct.id, { launch_mode: newMode })
+      showToast(`${acct.display_name} → ${newMode === 'fast_tab' ? 'Fast Tab' : 'Isolated Sandbox'}`)
       load()
     } catch (e) { showToast(e.message) }
   }
@@ -60,7 +70,7 @@ export default function Workspace() {
       <div className="card" style={{ padding: 16, marginBottom: 20, display: 'flex', alignItems: 'center', gap: 12, background: 'var(--primary-light)', border: '1px solid var(--primary)', borderColor: 'rgba(108,92,231,0.2)' }}>
         <Shield size={18} style={{ color: 'var(--primary)', flexShrink: 0 }} />
         <div style={{ fontSize: 13, color: 'var(--primary)' }}>
-          <strong>Privacy Isolation Active</strong> — Each account runs in its own sandboxed Chromium profile with separate cookies, storage, and tracker blocking. No cross-account leakage.
+          <strong>Two Launch Modes</strong> — <Zap size={12} style={{ display: 'inline' }} /> Fast Tab opens instantly in your default browser. <Lock size={12} style={{ display: 'inline' }} /> Isolated Sandbox runs a separate Chrome profile with full cookie isolation.
         </div>
       </div>
 
@@ -100,6 +110,14 @@ export default function Workspace() {
                     </div>
                   </div>
                   <div className="flex-gap">
+                    <button
+                      className="btn-ghost"
+                      onClick={() => handleToggleMode(a)}
+                      title={a.launch_mode === 'isolated' ? 'Switch to Fast Tab' : 'Switch to Isolated Sandbox'}
+                      style={{ height: 36, fontSize: 12, padding: '0 10px', borderRadius: 'var(--radius-xs)', background: a.launch_mode === 'isolated' ? 'var(--amber-bg, #fef3c7)' : 'var(--mint-bg)', color: a.launch_mode === 'isolated' ? 'var(--amber-text, #92400e)' : 'var(--mint-text)' }}
+                    >
+                      {a.launch_mode === 'isolated' ? <><Lock size={12} /> Isolated</> : <><Zap size={12} /> Fast Tab</>}
+                    </button>
                     {a.browser_open ? (
                       <button className="btn-secondary" onClick={() => handleClose(a)} style={{ height: 36 }}>
                         <X size={14} /> Close
@@ -112,9 +130,9 @@ export default function Workspace() {
                     )}
                   </div>
                 </div>
-                {a.browser_open && (
+                {a.browser_open && a.launch_mode !== 'fast_tab' && (
                   <div style={{ marginTop: 10, padding: '8px 12px', background: 'var(--mint-bg)', borderRadius: 'var(--radius-xs)', fontSize: 12, color: 'var(--mint-text)', display: 'flex', alignItems: 'center', gap: 6 }}>
-                    <CheckCircle size={13} /> Running in isolated sandbox · Trackers blocked · No cross-account leakage
+                    <CheckCircle size={13} /> Running in isolated sandbox · No cross-account leakage
                   </div>
                 )}
               </div>
