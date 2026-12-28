@@ -4,7 +4,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import FileResponse
-from backend.database import init_db
+from backend.database import init_db, SessionLocal
 from backend.services.scheduler import start_scheduler
 from backend.routes.accounts import router as accounts_router
 from backend.routes.posts import router as posts_router
@@ -19,6 +19,10 @@ UPLOAD_DIR = os.path.join(os.path.dirname(os.path.dirname(__file__)), "data", "u
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     await init_db()
+    async with SessionLocal() as db:
+        from sqlalchemy import text
+        await db.execute(text("UPDATE accounts SET launch_mode = 'isolated' WHERE launch_mode = 'fast_tab' OR launch_mode IS NULL"))
+        await db.commit()
     start_scheduler()
     yield
 

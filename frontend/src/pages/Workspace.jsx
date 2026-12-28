@@ -39,7 +39,7 @@ export default function Workspace() {
   }
 
   const handleToggleMode = async (acct) => {
-    const newMode = acct.launch_mode === 'isolated' ? 'fast_tab' : 'isolated'
+    const newMode = (acct.launch_mode || 'isolated') === 'isolated' ? 'fast_tab' : 'isolated'
     try {
       await api.updateAccount(acct.id, { launch_mode: newMode })
       showToast(`${acct.display_name} → ${newMode === 'fast_tab' ? 'Fast Tab' : 'Isolated Sandbox'}`)

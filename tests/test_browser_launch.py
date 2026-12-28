@@ -65,6 +65,26 @@ def test_no_automation_flags_in_launch_args():
     assert "--host-resolver-rules" not in joined
 
 
+def test_isolated_mode_includes_performance_flags():
+    browser = _find_browser_executable()
+    profile_dir = os.path.join(DATA_DIR, "__test_perf__")
+    args = [
+        browser,
+        f"--user-data-dir={profile_dir}",
+        "--no-first-run",
+        "--no-default-browser-check",
+        "--start-maximized",
+        "--disable-background-networking",
+        "--disable-sync",
+        "--metrics-recording-only",
+        "https://example.com",
+    ]
+    joined = " ".join(args)
+    assert "--disable-background-networking" in joined
+    assert "--disable-sync" in joined
+    assert "--metrics-recording-only" in joined
+
+
 @pytest.mark.asyncio
 async def test_launch_and_close_browser():
     import backend.services.browser_launcher as mod

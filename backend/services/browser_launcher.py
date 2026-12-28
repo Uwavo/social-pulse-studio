@@ -98,6 +98,9 @@ async def launch_browser_session(account_id: str, platform: str, mode: str = "is
         "--no-first-run",
         "--no-default-browser-check",
         "--start-maximized",
+        "--disable-background-networking",
+        "--disable-sync",
+        "--metrics-recording-only",
         url,
     ]
 

@@ -250,7 +250,7 @@ async def stage_post(post_id: str, body: StageRequest = StageRequest(), db: Asyn
         if not acct:
             continue
         try:
-            await launch_browser_session(aid, acct.platform, mode=acct.launch_mode or "fast_tab")
+            await launch_browser_session(aid, acct.platform, mode=acct.launch_mode or "isolated")
             accounts_opened.append(acct.display_name)
         except Exception:
             pass
