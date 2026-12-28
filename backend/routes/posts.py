@@ -219,8 +219,64 @@ async def mark_published(post_id: str, db: AsyncSession = Depends(get_db)):
     post.status = "published"
     post.published_at = datetime.utcnow()
     post.publish_error = ""
+    if post.evergreen:
+        from datetime import timedelta
+        post.status = "evergreen"
+        post.scheduled_at = datetime.utcnow() + timedelta(days=post.evergreen_interval_days)
     await db.commit()
     return _post_to_dict(post)
+
+
+class StageRequest(BaseModel):
+    open_folder: bool = False
+
+
+@router.post("/{post_id}/stage", dependencies=[Depends(_require_csrf)])
+async def stage_post(post_id: str, body: StageRequest = StageRequest(), db: AsyncSession = Depends(get_db)):
+    result = await db.execute(select(Post).where(Post.id == post_id))
+    post = result.scalar_one_or_none()
+    if not post:
+        raise HTTPException(404, "Post not found")
+
+    from backend.models.account import Account
+    from backend.services.browser_launcher import launch_browser_session
+    account_ids = [a.strip() for a in post.account_ids.split(",") if a.strip()]
+    media = [m.strip() for m in post.media_paths.split(",") if m.strip()]
+    accounts_opened = []
+
+    for aid in account_ids:
+        acct_r = await db.execute(select(Account).where(Account.id == aid))
+        acct = acct_r.scalar_one_or_none()
+        if not acct:
+            continue
+        try:
+            await launch_browser_session(aid, acct.platform)
+            accounts_opened.append(acct.display_name)
+        except Exception:
+            pass
+
+    if body.open_folder and media:
+        upload_dir = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(__file__))), "data", "uploads")
+        if os.path.isdir(upload_dir):
+            try:
+                os.startfile(upload_dir)
+            except Exception:
+                pass
+
+    overrides = post.platform_overrides or {}
+    caption = post.content
+    if account_ids:
+        acct_r = await db.execute(select(Account).where(Account.id == account_ids[0]))
+        acct = acct_r.scalar_one_or_none()
+        if acct and acct.platform in overrides:
+            caption = overrides[acct.platform].get("content", caption)
+
+    return {
+        "status": "staged",
+        "caption": caption,
+        "media_paths": media,
+        "accounts_opened": accounts_opened,
+    }
 
 
 @router.post("/upload", dependencies=[Depends(_require_csrf)])

@@ -33,6 +33,7 @@ export const api = {
   deletePost: (id) => request('DELETE', `/api/posts/${id}`),
   publishPost: (id) => request('POST', `/api/posts/${id}/publish`),
   markPublished: (id) => request('POST', `/api/posts/${id}/mark-published`),
+  stagePost: (id, openFolder = false) => request('POST', `/api/posts/${id}/stage`, { open_folder: openFolder }),
   uploadMedia: async (file) => {
     const fd = new FormData()
     fd.append('file', file)

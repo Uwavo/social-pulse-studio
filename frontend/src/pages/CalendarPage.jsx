@@ -7,10 +7,12 @@ const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
 const STATUS_BG = {
   published: 'var(--mint-bg)', scheduled: 'var(--amber-bg)',
   evergreen: 'var(--lavender-bg)', draft: 'var(--gray-bg)', failed: 'var(--rose-bg)',
+  ready: 'var(--amber-bg)',
 }
 const STATUS_FG = {
   published: 'var(--mint-text)', scheduled: 'var(--amber-text)',
   evergreen: 'var(--lavender-text)', draft: 'var(--gray-text)', failed: 'var(--rose-text)',
+  ready: 'var(--amber-text)',
 }
 
 export default function CalendarPage() {

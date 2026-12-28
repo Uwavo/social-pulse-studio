@@ -1,12 +1,13 @@
 import { useState, useEffect } from 'react'
 import { Link } from 'react-router-dom'
-import { PenSquare, Calendar, Monitor, ArrowRight, Recycle } from 'lucide-react'
+import { PenSquare, Calendar, Monitor, ArrowRight, Recycle, Clipboard, CheckCircle } from 'lucide-react'
 import { api } from '../api'
 
 export default function Dashboard() {
   const [stats, setStats] = useState(null)
   const [recentPosts, setRecentPosts] = useState([])
   const [accounts, setAccounts] = useState([])
+  const [toast, setToast] = useState('')
 
   useEffect(() => {
     api.getAnalytics().then(setStats).catch(() => {})
@@ -14,8 +15,32 @@ export default function Dashboard() {
     api.getAccounts().then(setAccounts).catch(() => {})
   }, [])
 
+  const showToast = (msg) => { setToast(msg); setTimeout(() => setToast(''), 3000) }
+
+  const handleStage = async (e, postId) => {
+    e.preventDefault()
+    e.stopPropagation()
+    try {
+      const res = await api.stagePost(postId)
+      await navigator.clipboard.writeText(res.caption)
+      showToast('Caption copied & upload studio opened! Paste with Ctrl+V.')
+    } catch { showToast('Failed to stage post') }
+  }
+
+  const handleMarkPublished = async (e, postId) => {
+    e.preventDefault()
+    e.stopPropagation()
+    try {
+      const updated = await api.markPublished(postId)
+      setRecentPosts(posts => posts.map(p => p.id === postId ? { ...p, ...updated } : p))
+      showToast('Post marked as published!')
+    } catch { showToast('Failed to mark published') }
+  }
+
   return (
     <div>
+      {toast && <div style={{ position: 'fixed', top: 16, right: 16, background: 'var(--primary)', color: '#fff', padding: '10px 18px', borderRadius: 'var(--radius-sm)', fontSize: 13, zIndex: 9999, boxShadow: '0 4px 12px rgba(0,0,0,0.15)' }}>{toast}</div>}
+
       <div className="page-header">
         <div>
           <h1 className="page-title"><span className="playfair">Welcome to </span>SocialPulse</h1>
@@ -77,6 +102,12 @@ export default function Dashboard() {
                   <span style={{ fontSize: 13, flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                     {p.content.slice(0, 90)}
                   </span>
+                  {p.status === 'ready' && (
+                    <span style={{ display: 'flex', gap: 6 }}>
+                      <button className="btn-ghost" style={{ fontSize: 12, padding: '4px 10px' }} onClick={(e) => handleStage(e, p.id)} title="Copy caption & open browser"><Clipboard size={13} /> Stage</button>
+                      <button className="btn-ghost" style={{ fontSize: 12, padding: '4px 10px', color: 'var(--mint)' }} onClick={(e) => handleMarkPublished(e, p.id)} title="Mark as published"><CheckCircle size={13} /> Done</button>
+                    </span>
+                  )}
                   <span style={{ fontSize: 12, color: 'var(--ink-muted)', whiteSpace: 'nowrap' }}>
                     {p.scheduled_at ? new Date(p.scheduled_at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }) : ''}
                   </span>

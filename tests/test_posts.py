@@ -145,3 +145,45 @@ async def test_mark_published_requires_csrf(client):
     post_id = resp.json()["id"]
     mark = await client.post(f"/api/posts/{post_id}/mark-published")
     assert mark.status_code == 403
+
+
+@pytest.mark.asyncio
+async def test_stage_post_returns_caption_and_status(client):
+    aid = await _make_browser_account(client)
+    resp = await client.post("/api/posts", json={
+        "account_ids": [aid], "content": "Stage me #test", "status": "draft"
+    }, headers=CSRF)
+    post_id = resp.json()["id"]
+    stage = await client.post(f"/api/posts/{post_id}/stage", json={}, headers=CSRF)
+    assert stage.status_code == 200
+    data = stage.json()
+    assert data["status"] == "staged"
+    assert data["caption"] == "Stage me #test"
+    assert isinstance(data["media_paths"], list)
+    assert isinstance(data["accounts_opened"], list)
+
+
+@pytest.mark.asyncio
+async def test_stage_post_requires_csrf(client):
+    aid = await _make_browser_account(client)
+    resp = await client.post("/api/posts", json={
+        "account_ids": [aid], "content": "No csrf stage", "status": "draft"
+    }, headers=CSRF)
+    post_id = resp.json()["id"]
+    stage = await client.post(f"/api/posts/{post_id}/stage", json={})
+    assert stage.status_code == 403
+
+
+@pytest.mark.asyncio
+async def test_mark_published_triggers_evergreen_reschedule(client):
+    aid = await _make_browser_account(client)
+    resp = await client.post("/api/posts", json={
+        "account_ids": [aid], "content": "Evergreen browser", "status": "draft",
+        "evergreen": True, "evergreen_interval_days": 3,
+    }, headers=CSRF)
+    post_id = resp.json()["id"]
+    await client.post(f"/api/posts/{post_id}/publish", headers=CSRF)
+    mark = await client.post(f"/api/posts/{post_id}/mark-published", headers=CSRF)
+    assert mark.status_code == 200
+    assert mark.json()["status"] == "evergreen"
+    assert mark.json()["scheduled_at"] is not None
