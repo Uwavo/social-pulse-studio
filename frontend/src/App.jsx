@@ -1,5 +1,5 @@
 import { Routes, Route, NavLink } from 'react-router-dom'
-import { LayoutDashboard, PenSquare, Calendar, Users, BarChart3, Monitor, Recycle } from 'lucide-react'
+import { LayoutDashboard, PenSquare, Calendar, Users, BarChart3, Monitor, Recycle, Info } from 'lucide-react'
 import Dashboard from './pages/Dashboard'
 import Compose from './pages/Compose'
 import CalendarPage from './pages/CalendarPage'
@@ -7,6 +7,7 @@ import Accounts from './pages/Accounts'
 import Analytics from './pages/Analytics'
 import Workspace from './pages/Workspace'
 import Evergreen from './pages/Evergreen'
+import About from './pages/About'
 
 const NAV_MAIN = [
   { to: '/', icon: LayoutDashboard, label: 'Dashboard' },
@@ -18,6 +19,7 @@ const NAV_MANAGE = [
   { to: '/evergreen', icon: Recycle, label: 'Evergreen' },
   { to: '/analytics', icon: BarChart3, label: 'Analytics' },
   { to: '/accounts', icon: Users, label: 'Accounts' },
+  { to: '/about', icon: Info, label: 'About' },
 ]
 
 export default function App() {
@@ -54,6 +56,7 @@ export default function App() {
           <Route path="/evergreen" element={<Evergreen />} />
           <Route path="/analytics" element={<Analytics />} />
           <Route path="/accounts" element={<Accounts />} />
+          <Route path="/about" element={<About />} />
         </Routes>
       </main>
     </div>

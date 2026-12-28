@@ -82,7 +82,7 @@ def test_ui_smoke(server):
         page.wait_for_selector(".sidebar-logo", timeout=10000)
         assert "SocialPulse" in page.content()
 
-        for label in ["Workspace", "Compose", "Calendar", "Evergreen", "Analytics", "Accounts"]:
+        for label in ["Workspace", "Compose", "Calendar", "Evergreen", "Analytics", "Accounts", "About"]:
             page.locator(".sidebar-link", has_text=label).click()
             page.wait_for_timeout(300)
 

@@ -47,4 +47,7 @@ export const api = {
   aiEnhance: (text, platform) => request('POST', '/api/helpers/ai-enhance', { text, platform }),
 
   getAnalytics: () => request('GET', '/api/analytics/summary'),
+
+  getProfile: () => request('GET', '/api/profile'),
+  updateProfile: (data) => request('PUT', '/api/profile', data),
 }

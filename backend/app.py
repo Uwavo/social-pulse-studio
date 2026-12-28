@@ -10,6 +10,7 @@ from backend.routes.accounts import router as accounts_router
 from backend.routes.posts import router as posts_router
 from backend.routes.helpers import router as helpers_router
 from backend.routes.analytics import router as analytics_router
+from backend.routes.profile import router as profile_router
 
 FRONTEND_DIR = os.path.join(os.path.dirname(os.path.dirname(__file__)), "frontend", "dist")
 UPLOAD_DIR = os.path.join(os.path.dirname(os.path.dirname(__file__)), "data", "uploads")
@@ -35,6 +36,7 @@ app.include_router(accounts_router)
 app.include_router(posts_router)
 app.include_router(helpers_router)
 app.include_router(analytics_router)
+app.include_router(profile_router)
 
 os.makedirs(UPLOAD_DIR, exist_ok=True)
 app.mount("/uploads", StaticFiles(directory=UPLOAD_DIR), name="uploads")
