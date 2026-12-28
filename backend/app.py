@@ -16,13 +16,27 @@ FRONTEND_DIR = os.path.join(os.path.dirname(os.path.dirname(__file__)), "fronten
 UPLOAD_DIR = os.path.join(os.path.dirname(os.path.dirname(__file__)), "data", "uploads")
 
 
+_MIGRATIONS = [
+    ("accounts", "launch_mode", "VARCHAR(20)", "'isolated'"),
+]
+
+
+async def _ensure_columns():
+    from sqlalchemy import text
+    async with SessionLocal() as db:
+        for table, col, col_type, default in _MIGRATIONS:
+            rows = (await db.execute(text(f"PRAGMA table_info({table})"))).fetchall()
+            existing = {r[1] for r in rows}
+            if col not in existing:
+                await db.execute(text(f"ALTER TABLE {table} ADD COLUMN {col} {col_type} DEFAULT {default}"))
+        await db.execute(text("UPDATE accounts SET launch_mode = 'isolated' WHERE launch_mode = 'fast_tab' OR launch_mode IS NULL"))
+        await db.commit()
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     await init_db()
-    async with SessionLocal() as db:
-        from sqlalchemy import text
-        await db.execute(text("UPDATE accounts SET launch_mode = 'isolated' WHERE launch_mode = 'fast_tab' OR launch_mode IS NULL"))
-        await db.commit()
+    await _ensure_columns()
     start_scheduler()
     yield
 
