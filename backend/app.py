@@ -42,9 +42,13 @@ app.mount("/uploads", StaticFiles(directory=UPLOAD_DIR), name="uploads")
 if os.path.isdir(FRONTEND_DIR):
     app.mount("/assets", StaticFiles(directory=os.path.join(FRONTEND_DIR, "assets")), name="assets")
 
+    _frontend_root = os.path.realpath(FRONTEND_DIR)
+
     @app.get("/{full_path:path}")
     async def serve_spa(full_path: str):
-        file_path = os.path.join(FRONTEND_DIR, full_path)
+        file_path = os.path.realpath(os.path.join(_frontend_root, full_path))
+        if not file_path.startswith(_frontend_root + os.sep) and file_path != _frontend_root:
+            return FileResponse(os.path.join(_frontend_root, "index.html"))
         if os.path.isfile(file_path):
             return FileResponse(file_path)
-        return FileResponse(os.path.join(FRONTEND_DIR, "index.html"))
+        return FileResponse(os.path.join(_frontend_root, "index.html"))

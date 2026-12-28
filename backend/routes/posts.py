@@ -203,11 +203,19 @@ async def upload_media(file: UploadFile = File(...)):
     import uuid
     filename = f"{uuid.uuid4().hex}{ext}"
     path = os.path.join(UPLOAD_DIR, filename)
-    content = await file.read()
-    if len(content) > 50 * 1024 * 1024:
-        raise HTTPException(400, "File too large (max 50MB)")
+    max_size = 50 * 1024 * 1024
+    total = 0
     with open(path, "wb") as f:
-        f.write(content)
+        while True:
+            chunk = await file.read(65536)
+            if not chunk:
+                break
+            total += len(chunk)
+            if total > max_size:
+                f.close()
+                os.remove(path)
+                raise HTTPException(413, "File too large (max 50MB)")
+            f.write(chunk)
     return {"filename": filename, "path": f"uploads/{filename}"}
 
 

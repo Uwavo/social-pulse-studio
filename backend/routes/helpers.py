@@ -18,10 +18,9 @@ async def get_adapted(text: str = Query(..., max_length=65000), platform: str = 
 class AIEnhanceRequest(BaseModel):
     text: str
     platform: str
-    ollama_url: str = "http://localhost:11434"
 
 
 @router.post("/ai-enhance")
 async def ai_enhance_endpoint(body: AIEnhanceRequest):
-    result = await ai_enhance(body.text, body.platform, body.ollama_url)
+    result = await ai_enhance(body.text, body.platform)
     return {"enhanced": result}

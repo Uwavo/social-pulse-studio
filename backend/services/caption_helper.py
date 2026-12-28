@@ -1,3 +1,4 @@
+import os
 import re
 import httpx
 
@@ -38,12 +39,15 @@ def adapt_content(text: str, platform: str) -> str:
     return text[: limit - 3] + "..."
 
 
-async def ai_enhance(text: str, platform: str, ollama_url: str = "http://localhost:11434") -> str:
+OLLAMA_URL = os.getenv("OLLAMA_URL", "http://127.0.0.1:11434")
+
+
+async def ai_enhance(text: str, platform: str) -> str:
     prompt = f"Rewrite this social media post for {platform} (max {PLATFORM_LIMITS.get(platform, 2200)} chars). Keep the meaning, make it engaging:\n\n{text}"
     try:
         async with httpx.AsyncClient(timeout=30) as client:
             resp = await client.post(
-                f"{ollama_url}/api/generate",
+                f"{OLLAMA_URL}/api/generate",
                 json={"model": "llama3.2", "prompt": prompt, "stream": False},
             )
             resp.raise_for_status()
